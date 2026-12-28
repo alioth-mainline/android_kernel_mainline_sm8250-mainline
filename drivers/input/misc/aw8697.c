@@ -169,6 +169,7 @@ struct aw8697_data {
 	unsigned int num_waves;
 	u8 rumble_wave;
 	u16 level;
+	u16 length;
 	u8 wave;
 	bool loop;
 	bool suspended;
@@ -271,20 +272,31 @@ static void aw8697_play_work(struct work_struct *work)
 {
 	struct aw8697_data *haptics = container_of(work, struct aw8697_data, play_work);
 	u16 level;
+	u16 length;
 	u8 wave;
 	bool loop;
 	int err;
 
 	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
 		level = haptics->level;
+		length = haptics->length;
 		wave = haptics->wave;
 		loop = haptics->loop;
 	}
 
-	if (level)
+	if (level) {
 		err = aw8697_play(haptics, level, wave, loop);
-	else
+		if (!err && length) {
+			scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
+				if (haptics->level && !haptics->suspended)
+					mod_delayed_work(system_dfl_wq,
+							 &haptics->stop_work,
+							 msecs_to_jiffies(length));
+			}
+		}
+	} else {
 		err = aw8697_stop(haptics);
+	}
 
 	if (err)
 		dev_err(haptics->dev, "Failed to set playback state: %d\n", err);
@@ -344,18 +356,16 @@ static int aw8697_playback(struct input_dev *dev, int effect_id, int value)
 	if (haptics->suspended)
 		return 0;
 
+	cancel_delayed_work(&haptics->stop_work);
+
 	if (value) {
 		haptics->level = e->level;
+		haptics->length = e->length;
 		haptics->loop = e->wave < 0;
 		haptics->wave = e->wave < 0 ? haptics->rumble_wave : e->wave + 1;
-		if (e->length)
-			mod_delayed_work(system_wq, &haptics->stop_work,
-					 msecs_to_jiffies(e->length));
-		else
-			cancel_delayed_work(&haptics->stop_work);
 	} else {
 		haptics->level = 0;
-		cancel_delayed_work(&haptics->stop_work);
+		haptics->length = 0;
 	}
 
 	schedule_work(&haptics->play_work);
@@ -367,9 +377,11 @@ static void aw8697_halt(struct aw8697_data *haptics)
 {
 	int err;
 
+	cancel_work_sync(&haptics->play_work);
 	cancel_delayed_work_sync(&haptics->stop_work);
 	cancel_work_sync(&haptics->play_work);
 	haptics->level = 0;
+	haptics->length = 0;
 
 	err = aw8697_stop(haptics);
 	if (err)
