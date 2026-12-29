@@ -27,6 +27,7 @@
 
 struct system_heap_priv {
 	bool cc_shared;
+	bool uncached;
 };
 
 struct system_heap_buffer {
@@ -38,6 +39,7 @@ struct system_heap_buffer {
 	int vmap_cnt;
 	void *vaddr;
 	bool cc_shared;
+	bool uncached;
 };
 
 struct dma_heap_attachment {
@@ -46,6 +48,7 @@ struct dma_heap_attachment {
 	struct list_head list;
 	bool mapped;
 	bool cc_shared;
+	bool uncached;
 };
 
 #define cc_shared_buffer(b) (IS_ENABLED(CONFIG_DMABUF_HEAPS_SYSTEM_CC_SHARED) && \
@@ -132,6 +135,7 @@ static int system_heap_attach(struct dma_buf *dmabuf,
 	INIT_LIST_HEAD(&a->list);
 	a->mapped = false;
 	a->cc_shared = buffer->cc_shared;
+	a->uncached = buffer->uncached;
 
 	attachment->priv = a;
 
@@ -180,7 +184,8 @@ static void system_heap_unmap_dma_buf(struct dma_buf_attachment *attachment,
 	struct dma_heap_attachment *a = attachment->priv;
 
 	a->mapped = false;
-	dma_unmap_sgtable(attachment->dev, table, direction, 0);
+	dma_unmap_sgtable(attachment->dev, table, direction,
+			  a->uncached ? DMA_ATTR_SKIP_CPU_SYNC : 0);
 }
 
 static int system_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
@@ -188,6 +193,9 @@ static int system_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
 {
 	struct system_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a;
+
+	if (buffer->uncached)
+		return 0;
 
 	mutex_lock(&buffer->lock);
 
@@ -209,6 +217,9 @@ static int system_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 {
 	struct system_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a;
+
+	if (buffer->uncached)
+		return 0;
 
 	mutex_lock(&buffer->lock);
 
@@ -236,6 +247,8 @@ static int system_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 	int i, ret;
 
 	prot = vma->vm_page_prot;
+	if (buffer->uncached)
+		prot = pgprot_writecombine(prot);
 	if (cc_shared_buffer(buffer))
 		prot = pgprot_decrypted(prot);
 
@@ -285,6 +298,8 @@ static void *system_heap_do_vmap(struct system_heap_buffer *buffer)
 	}
 
 	prot = PAGE_KERNEL;
+	if (buffer->uncached)
+		prot = pgprot_writecombine(prot);
 	if (cc_shared_buffer(buffer))
 		prot = pgprot_decrypted(prot);
 	vaddr = vmap(pages, npages, VM_MAP, prot);
@@ -425,6 +440,7 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	buffer->heap = heap;
 	buffer->len = len;
 	buffer->cc_shared = cc_shared;
+	buffer->uncached = priv->uncached;
 
 	INIT_LIST_HEAD(&pages);
 	i = 0;
@@ -508,10 +524,17 @@ static const struct dma_heap_ops system_heap_ops = {
 
 static struct system_heap_priv system_heap_priv = {
 	.cc_shared = false,
+	.uncached = false,
+};
+
+static struct system_heap_priv system_uncached_heap_priv = {
+	.cc_shared = false,
+	.uncached = true,
 };
 
 static struct system_heap_priv system_heap_cc_shared_priv = {
 	.cc_shared = true,
+	.uncached = false,
 };
 
 static int __init system_heap_create(void)
@@ -522,6 +545,14 @@ static int __init system_heap_create(void)
 	exp_info.name = "system";
 	exp_info.ops = &system_heap_ops;
 	exp_info.priv = &system_heap_priv;
+
+	sys_heap = dma_heap_add(&exp_info);
+	if (IS_ERR(sys_heap))
+		return PTR_ERR(sys_heap);
+
+	exp_info.name = "system-uncached";
+	exp_info.ops = &system_heap_ops;
+	exp_info.priv = &system_uncached_heap_priv;
 
 	sys_heap = dma_heap_add(&exp_info);
 	if (IS_ERR(sys_heap))
