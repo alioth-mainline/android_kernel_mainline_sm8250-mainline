@@ -5059,6 +5059,7 @@ int dwc3_gadget_suspend(struct dwc3 *dwc)
 	}
 
 	dwc3_disconnect_gadget_sleepable(dwc);
+	pm_relax(dwc->dev);
 
 	return 0;
 }
