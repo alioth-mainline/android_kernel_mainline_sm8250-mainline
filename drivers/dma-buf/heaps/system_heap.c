@@ -169,6 +169,8 @@ static struct sg_table *system_heap_map_dma_buf(struct dma_buf_attachment *attac
 	int ret;
 
 	attrs = cc_shared_buffer(a) ? DMA_ATTR_CC_SHARED : 0;
+	if (a->uncached)
+		attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 	ret = dma_map_sgtable(attachment->dev, table, direction, attrs);
 	if (ret)
 		return ERR_PTR(ret);
@@ -483,6 +485,19 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 		}
 	}
 
+	if (buffer->uncached) {
+		/*
+		 * Clean and invalidate the CPU cache for newly allocated
+		 * zeroed pages before userspace or devices access them via
+		 * write-combining mappings, so dirty cache lines from
+		 * __GFP_ZERO cannot later evict and overwrite uncached writes.
+		 */
+		dma_map_sgtable(dma_heap_get_dev(heap), table,
+				DMA_BIDIRECTIONAL, 0);
+		dma_unmap_sgtable(dma_heap_get_dev(heap), table,
+				  DMA_BIDIRECTIONAL, 0);
+	}
+
 	/* create the dmabuf */
 	exp_info.exp_name = dma_heap_get_name(heap);
 	exp_info.ops = &system_heap_buf_ops;
@@ -557,6 +572,9 @@ static int __init system_heap_create(void)
 	sys_heap = dma_heap_add(&exp_info);
 	if (IS_ERR(sys_heap))
 		return PTR_ERR(sys_heap);
+
+	dma_coerce_mask_and_coherent(dma_heap_get_dev(sys_heap),
+				     DMA_BIT_MASK(64));
 
 	if (IS_ENABLED(CONFIG_HIGHMEM) ||
 	    !IS_ENABLED(CONFIG_DMABUF_HEAPS_SYSTEM_CC_SHARED) ||
