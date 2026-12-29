@@ -811,6 +811,23 @@
 				};
 			};
 
+			msm_cam_smmu_fd {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x2080 0x400>,
+					 <&apps_smmu 0x2480 0x400>;
+				label = "fd";
+				qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
+				fd_iova_mem_map: iova-mem-map {
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xd8c00000>;
+						iova-region-id = <0x3>;
+						status = "okay";
+					};
+				};
+			};
+
 			msm_cam_icp_fw {
 				compatible = "qcom,msm-cam-smmu-fw-dev";
 				label = "icp";
