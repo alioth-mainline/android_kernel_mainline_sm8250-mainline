@@ -1959,6 +1959,39 @@
 			clock-cntl-level = "nominal";
 			status = "okay";
 		};
+
+		qcom,cam-fd {
+			compatible = "qcom,cam-fd";
+			compat-hw-name = "qcom,fd";
+			num-fd = <1>;
+			status = "okay";
+		};
+
+		cam_fd: qcom,fd@ac5f000 {
+			cell-index = <0>;
+			compatible = "qcom,fd600";
+			reg-names = "fd_core", "fd_wrapper";
+			reg = <0x0ac5f000 0x1000>,
+			      <0x0ac60000 0x400>;
+			reg-cam-base = <0x5f000 0x60000>;
+			interrupt-names = "fd";
+			interrupts = <GIC_SPI 462 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_cc_titan_top_gdsc>;
+			clock-names = "fd_core_clk_src",
+				      "fd_core_clk",
+				      "fd_core_uar_clk";
+			clocks = <&camcc CAM_CC_FD_CORE_CLK_SRC>,
+				 <&camcc CAM_CC_FD_CORE_CLK>,
+				 <&camcc CAM_CC_FD_CORE_UAR_CLK>;
+			src-clock-name = "fd_core_clk_src";
+			clock-control-debugfs = "true";
+			clock-cntl-level = "svs", "svs_l1", "turbo";
+			clock-rates = <400000000 0 0>,
+				      <480000000 0 0>,
+				      <600000000 0 0>;
+			status = "okay";
+		};
 	};
 };
 
