@@ -11,6 +11,7 @@
 
 #include <linux/types.h>
 
+struct device;
 struct dma_heap;
 
 /**
@@ -39,6 +40,8 @@ struct dma_heap_export_info {
 	const struct dma_heap_ops *ops;
 	void *priv;
 };
+
+struct device *dma_heap_get_dev(struct dma_heap *heap);
 
 void *dma_heap_get_drvdata(struct dma_heap *heap);
 
