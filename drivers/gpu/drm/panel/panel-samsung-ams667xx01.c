@@ -28,6 +28,7 @@ struct ams667xx01 {
 	struct gpio_desc *reset_gpio;
 	struct mutex lock;
 	bool prepared;
+	bool first_prepare;
 	bool hbm_forced;
 	u8 wrctrl;
 };
@@ -263,6 +264,20 @@ static int ams667xx01_prepare(struct drm_panel *panel)
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
 		return ret;
+	}
+
+	if (ctx->first_prepare) {
+		ctx->first_prepare = false;
+		/*
+		 * ABL leaves the AMOLED panel in DISPLAY_ON showing the boot
+		 * logo. Asserting RESET while emission is still active causes
+		 * a brief glitch on the logo -> black transition; blank the
+		 * panel cleanly over DCS before resetting it.
+		 */
+		mipi_dsi_dcs_set_display_off(ctx->dsi);
+		msleep(20);
+		mipi_dsi_dcs_enter_sleep_mode(ctx->dsi);
+		msleep(120);
 	}
 
 	ams667xx01_reset(ctx);
@@ -576,6 +591,7 @@ static int ams667xx01_probe(struct mipi_dsi_device *dsi)
 		return ret;
 
 	ctx->dsi = dsi;
+	ctx->first_prepare = true;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
 	ctx->panel.prepare_prev_first = true;
