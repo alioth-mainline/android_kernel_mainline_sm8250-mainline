@@ -176,7 +176,6 @@ static int alioth_init_sequence(struct ams667xx01 *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY,
 					 0x20);
 	mipi_dsi_dcs_set_display_brightness_multi(&dsi_ctx, 0x0000);
-	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
 	if (cur_vrefresh == 120)
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x10);
 	else
@@ -563,7 +562,7 @@ static int ams667xx01_probe(struct mipi_dsi_device *dsi)
 	if (ret < 0)
 		return dev_err_probe(dev, ret, "Failed to get regulators\n");
 
-	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 					 "Failed to get reset-gpios\n");
