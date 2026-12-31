@@ -505,8 +505,10 @@ static void smb5_status_change_work(struct work_struct *work)
 	chip = container_of(work, struct smb5_chip, status_change_work.work);
 
 	smb5_get_prop_usb_online(chip, &usb_online);
-	if (!usb_online)
+	if (!usb_online) {
+		power_supply_changed(chip->chg_psy);
 		return;
+	}
 
 	for (count = 0; count < 3; count++) {
 		dev_dbg(chip->dev, "get charger type retry %d\n", count);
@@ -755,11 +757,13 @@ static irqreturn_t smb5_handle_batt_overvoltage(int irq, void *data)
 static irqreturn_t smb5_handle_usb_plugin(int irq, void *data)
 {
 	struct smb5_chip *chip = data;
+	int usb_online = 0;
 
+	smb5_get_prop_usb_online(chip, &usb_online);
 	power_supply_changed(chip->chg_psy);
 
-	schedule_delayed_work(&chip->status_change_work,
-			      msecs_to_jiffies(1500));
+	mod_delayed_work(system_wq, &chip->status_change_work,
+			 msecs_to_jiffies(usb_online ? 1500 : 300));
 
 	return IRQ_HANDLED;
 }
