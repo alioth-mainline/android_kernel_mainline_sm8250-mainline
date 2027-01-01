@@ -830,6 +830,15 @@ config CHARGER_BQ25890
 	help
 	  Say Y to enable support for the TI BQ25890 battery charger.
 
+config CHARGER_BQ25970
+	tristate "TI BQ25970 / SC8551 / NU2105 charge pump driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to enable support for the TI BQ25970, BQ25968, Southchip
+	  SC8551 and NuVolta NU2105 2:1 switched-capacitor charge pumps
+	  with mainline TCPM USB-PD PPS direct-charging control.
+
 config CHARGER_BQ25980
 	tristate "TI BQ25980 battery charger driver"
 	depends on I2C
