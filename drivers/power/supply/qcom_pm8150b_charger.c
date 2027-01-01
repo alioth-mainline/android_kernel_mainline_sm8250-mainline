@@ -151,6 +151,8 @@
 
 #define USBIN_ADAPTER_ALLOW_CFG			0x360
 #define USBIN_ADAPTER_ALLOW_MASK		GENMASK(3, 0)
+#define USBIN_ADAPTER_ALLOW_5V_OR_9V_TO_12V	0x07
+#define USBIN_ADAPTER_ALLOW_5V_TO_12V		0x0c
 
 #define USBIN_OPTIONS_1_CFG			0x362
 #define HVDCP_AUTH_ALG_EN_CFG_BIT		BIT(6)
@@ -461,6 +463,7 @@ static inline int smb5_get_current_limit(struct smb5_chip *chip,
 static int smb5_set_current_limit(struct smb5_chip *chip, unsigned int val)
 {
 	unsigned char val_raw;
+	int rc;
 
 	if (val > 4950000) {
 		dev_err(chip->dev,
@@ -469,8 +472,24 @@ static int smb5_set_current_limit(struct smb5_chip *chip, unsigned int val)
 	}
 	val_raw = val / CURRENT_SCALE_FACTOR;
 
-	return regmap_write(chip->regmap, chip->base + USBIN_CURRENT_LIMIT_CFG,
-		val_raw);
+	rc = regmap_write(chip->regmap, chip->base + USBIN_CURRENT_LIMIT_CFG,
+			  val_raw);
+	if (rc < 0)
+		return rc;
+
+	/*
+	 * Ensure SMB5 honors USBIN_CURRENT_LIMIT_CFG rather than remaining
+	 * clamped at the default hardware/Type-C 500 mA or 1.5 A limit.
+	 * AICL remains enabled so weak chargers still safely fold back.
+	 */
+	rc = regmap_update_bits(chip->regmap, chip->base + USBIN_LOAD_CFG,
+				ICL_OVERRIDE_AFTER_APSD_BIT,
+				ICL_OVERRIDE_AFTER_APSD_BIT);
+	if (rc < 0)
+		return rc;
+
+	return regmap_update_bits(chip->regmap, chip->base + CMD_ICL_OVERRIDE,
+				  ICL_OVERRIDE_BIT, ICL_OVERRIDE_BIT);
 }
 
 static int smb5_set_term_current(struct smb5_chip *chip, int ua)
@@ -853,11 +872,21 @@ static const struct smb5_register smb5_init_seq[] = {
 	{ .addr = FAST_CHARGE_CURRENT_CFG,
 	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
 	  .val = 0x70 },
-	/* Enable BC1P2 Src detect */
+	/* Allow 5V to 12V adapters (USB-PD 9V/PPS and HVDCP QC2/QC3) */
+	{ .addr = USBIN_ADAPTER_ALLOW_CFG,
+	  .mask = USBIN_ADAPTER_ALLOW_MASK,
+	  .val = USBIN_ADAPTER_ALLOW_5V_TO_12V },
+	/* Cap autonomous QC2 negotiation at 9V */
+	{ .addr = HVDCP_PULSE_COUNT_MAX,
+	  .mask = HVDCP_PULSE_COUNT_MAX_QC2_MASK,
+	  .val = BIT(6) },
+	/* Enable BC1P2 Src detect and autonomous HVDCP (QC2/QC3 9V) */
 	{ .addr = USBIN_OPTIONS_1_CFG,
-	  .mask = BC1P2_SRC_DETECT_BIT,
-	  .val = BC1P2_SRC_DETECT_BIT },
-	/* Set the default SDP charger type to a 500ma USB 2.0 port */
+	  .mask = BC1P2_SRC_DETECT_BIT | HVDCP_EN_BIT |
+		  HVDCP_AUTONOMOUS_MODE_EN_CFG_BIT,
+	  .val = BC1P2_SRC_DETECT_BIT | HVDCP_EN_BIT |
+		 HVDCP_AUTONOMOUS_MODE_EN_CFG_BIT },
+	/* Set high-current mode and allow SW ICL override after APSD */
 	{ .addr = USBIN_ICL_OPTIONS,
 	  .mask = USBIN_MODE_CHG_BIT,
 	  .val = USBIN_MODE_CHG_BIT },
@@ -866,7 +895,7 @@ static const struct smb5_register smb5_init_seq[] = {
 	  .val = 0 },
 	{ .addr = USBIN_LOAD_CFG,
 	  .mask = ICL_OVERRIDE_AFTER_APSD_BIT,
-	  .val = 0 },
+	  .val = ICL_OVERRIDE_AFTER_APSD_BIT },
 	/* Disable watchdog */
 	{ .addr = SNARL_BARK_BITE_WD_CFG, .mask = 0xff, .val = 0 },
 	{ .addr = WD_CFG,
