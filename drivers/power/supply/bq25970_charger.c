@@ -777,7 +777,7 @@ static int bq25970_psy_notifier(struct notifier_block *nb,
 
 	if (!strcmp(psy->desc->name, "pm8150b-charger") ||
 	    strstarts(psy->desc->name, "tcpm-source-psy-"))
-		mod_delayed_work(system_wq, &bq->pps_work,
+		mod_delayed_work(system_dfl_wq, &bq->pps_work,
 				 msecs_to_jiffies(500));
 
 	return NOTIFY_OK;
