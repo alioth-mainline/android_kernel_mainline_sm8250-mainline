@@ -220,7 +220,8 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 		res->result[2] = smc_res.a3;
 	}
 
-	if ((long)smc_res.a0 && (desc->owner == 0x32 || desc->owner == 0x33)) {
+	if ((long)smc_res.a0 &&
+	    (desc->owner == 0x30 || desc->owner == 0x32 || desc->owner == 0x33)) {
 		phys_addr_t ext_phys = args_virt ? qcom_tzmem_to_phys(args_virt) : 0;
 
 		dev_err_ratelimited(dev,

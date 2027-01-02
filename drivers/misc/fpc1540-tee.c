@@ -254,7 +254,8 @@ static void fpc_tee_hw_reset(struct fpc_tee *fpc)
 static int fpc_tee_cmd(struct fpc_tee *fpc, struct fpc_tee_cmd __user *ucmd)
 {
 	struct fpc_tee_cmd cmd;
-	void *bulk, *req, *rsp;
+	void *buf, *req, *rsp, *bulk;
+	size_t bulk_size, total_size;
 	phys_addr_t bulk_phys;
 	int ret;
 
@@ -263,28 +264,34 @@ static int fpc_tee_cmd(struct fpc_tee *fpc, struct fpc_tee_cmd __user *ucmd)
 	if (!cmd.len || cmd.len > FPC_TEE_MAX_BULK)
 		return -EINVAL;
 
-	bulk = qcom_tzmem_alloc(fpc->pool, PAGE_ALIGN(cmd.len), GFP_KERNEL);
-	req = qcom_tzmem_alloc(fpc->pool, FPC_TEE_MSG_SIZE, GFP_KERNEL);
-	rsp = qcom_tzmem_alloc(fpc->pool, FPC_TEE_MSG_SIZE, GFP_KERNEL);
-	if (!bulk || !req || !rsp) {
-		ret = -ENOMEM;
-		goto out;
-	}
+	/*
+	 * QSEE expects req and rsp (and any referenced bulk buffer) to live
+	 * within a single contiguous SHM bridge allocation; separate
+	 * qcom_tzmem_alloc() calls can land in distinct bridges and fail
+	 * QSEECOM_TZ_CMD_APP_SEND with -EINVAL.
+	 */
+	bulk_size = PAGE_ALIGN(cmd.len);
+	total_size = PAGE_SIZE + bulk_size;
+	buf = qcom_tzmem_alloc(fpc->pool, total_size, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
 
-	memset(bulk, 0, PAGE_ALIGN(cmd.len));
+	req = buf;
+	rsp = buf + FPC_TEE_MSG_SIZE;
+	bulk = buf + PAGE_SIZE;
+
+	memset(buf, 0, total_size);
 	if (copy_from_user(bulk, u64_to_user_ptr(cmd.buf), cmd.len)) {
 		ret = -EFAULT;
 		goto out;
 	}
 
 	bulk_phys = qcom_tzmem_to_phys(bulk);
-	if (upper_32_bits(bulk_phys)) {
+	if (!bulk_phys || upper_32_bits(bulk_phys)) {
 		ret = -ENOMEM;
 		goto out;
 	}
 
-	memset(req, 0, FPC_TEE_MSG_SIZE);
-	memset(rsp, 0, FPC_TEE_MSG_SIZE);
 	((u32 *)req)[0] = cmd.len;
 	((u32 *)req)[1] = lower_32_bits(bulk_phys);
 
@@ -305,12 +312,7 @@ static int fpc_tee_cmd(struct fpc_tee *fpc, struct fpc_tee_cmd __user *ucmd)
 	    copy_to_user(ucmd, &cmd, sizeof(cmd)))
 		ret = -EFAULT;
 out:
-	if (bulk)
-		qcom_tzmem_free(bulk);
-	if (req)
-		qcom_tzmem_free(req);
-	if (rsp)
-		qcom_tzmem_free(rsp);
+	qcom_tzmem_free(buf);
 	return ret;
 }
 
@@ -542,7 +544,8 @@ static void fpc_tee_ensure_rpmb_listener(struct fpc_tee *fpc)
 static int fpc_tee_km_cmd(struct fpc_tee *fpc, struct fpc_tee_km_cmd __user *ucmd)
 {
 	struct fpc_tee_km_cmd cmd;
-	void *req = NULL, *rsp = NULL;
+	size_t rsp_off, total_size;
+	void *buf, *req, *rsp;
 	int ret;
 
 	if (copy_from_user(&cmd, ucmd, sizeof(cmd)))
@@ -557,15 +560,16 @@ static int fpc_tee_km_cmd(struct fpc_tee *fpc, struct fpc_tee_km_cmd __user *ucm
 	if (ret)
 		return ret;
 
-	req = qcom_tzmem_alloc(fpc->pool, PAGE_ALIGN(cmd.req_len), GFP_KERNEL);
-	rsp = qcom_tzmem_alloc(fpc->pool, PAGE_ALIGN(cmd.rsp_len), GFP_KERNEL);
-	if (!req || !rsp) {
-		ret = -ENOMEM;
-		goto out;
-	}
+	rsp_off = ALIGN(cmd.req_len, 64);
+	total_size = PAGE_ALIGN(rsp_off + cmd.rsp_len);
+	buf = qcom_tzmem_alloc(fpc->pool, total_size, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
 
-	memset(req, 0, PAGE_ALIGN(cmd.req_len));
-	memset(rsp, 0, PAGE_ALIGN(cmd.rsp_len));
+	req = buf;
+	rsp = buf + rsp_off;
+
+	memset(buf, 0, total_size);
 	if (copy_from_user(req, u64_to_user_ptr(cmd.req), cmd.req_len)) {
 		ret = -EFAULT;
 		goto out;
@@ -579,10 +583,7 @@ static int fpc_tee_km_cmd(struct fpc_tee *fpc, struct fpc_tee_km_cmd __user *ucm
 	if (copy_to_user(u64_to_user_ptr(cmd.rsp), rsp, cmd.rsp_len))
 		ret = -EFAULT;
 out:
-	if (req)
-		qcom_tzmem_free(req);
-	if (rsp)
-		qcom_tzmem_free(rsp);
+	qcom_tzmem_free(buf);
 	return ret;
 }
 
