@@ -212,6 +212,8 @@ static int fpc_tee_ensure_loaded(struct fpc_tee *fpc)
 		return ret;
 
 	fpc->loaded = true;
+	dev_info(fpc->dev, "loaded TA %s (app_id=%u, lib_loaded=%d)\n",
+		 fpc->ta_name, fpc->app_id, fpc->lib_loaded);
 	return 0;
 }
 
@@ -288,8 +290,15 @@ static int fpc_tee_cmd(struct fpc_tee *fpc, struct fpc_tee_cmd __user *ucmd)
 
 	ret = qcom_scm_qseecom_app_send(fpc->app_id, req, FPC_TEE_MSG_SIZE,
 					rsp, FPC_TEE_MSG_SIZE);
-	if (ret)
+	if (ret) {
+		phys_addr_t req_phys = qcom_tzmem_to_phys(req);
+		phys_addr_t rsp_phys = qcom_tzmem_to_phys(rsp);
+
+		dev_err(fpc->dev,
+			"app_send failed: ret=%d app_id=%u len=%u bulk=%pa req=%pa rsp=%pa\n",
+			ret, fpc->app_id, cmd.len, &bulk_phys, &req_phys, &rsp_phys);
 		goto out;
+	}
 
 	cmd.status = ((s32 *)rsp)[0];
 	if (copy_to_user(u64_to_user_ptr(cmd.buf), bulk, cmd.len) ||
