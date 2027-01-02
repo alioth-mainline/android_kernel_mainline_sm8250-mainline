@@ -2109,7 +2109,12 @@ static int qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 unlock:
 	mutex_unlock(&qcom_scm_qseecom_call_lock);
 	if (status)
-		dev_err(__scm->dev, "qseecom: scm call failed with error %d\n", status);
+		dev_err(__scm->dev,
+			"qseecom: scm call failed with error %d (owner=0x%x svc=0x%x cmd=0x%x arginfo=0x%x a0=0x%llx a1=0x%llx a2=0x%llx a3=0x%llx a4=0x%llx res=0x%llx/0x%llx/0x%llx)\n",
+			status, desc->owner, desc->svc, desc->cmd, desc->arginfo,
+			desc->args[0], desc->args[1], desc->args[2],
+			desc->args[3], desc->args[4],
+			res->result, res->resp_type, res->data);
 	return status;
 }
 
